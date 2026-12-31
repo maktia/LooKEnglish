@@ -256,8 +256,8 @@ const date=x=>{const d=new Date(x);return d.getFullYear()+'/'+(d.getMonth()+1)+'
 const nextAt=c=>c.at+GAP[Math.min(c.n+1,5)]*DAY;
 const due=c=>nextAt(c)<=Date.now();
 const cards=()=>Object.values(S.book).sort((a,b)=>b.at-a.at);
-const SP=[['S','看見','See'],['P','發音','Pronounce'],['E','造句','Express'],['A','對話','Apply'],['K','存起來','Keep']];
-function stageOf(){const e=S.ex;return e.mode==='steps'?W[e.obj].steps[e.step].st:e.mode==='done'?'K':'S';}
+const SP=[['S','看見','See'],['P','發音','Pronounce'],['E','造句','Express'],['A','對話','Apply'],['K','記下來','Keep it']];
+function stageOf(){const e=S.ex;return e.mode==='steps'?W[e.obj].steps[e.step].st:e.mode==='keep'||e.mode==='done'?'K':'S';}
 function speakSteps(){const cur=SP.findIndex(x=>x[0]===stageOf());
   return '<div class="steps">'+SP.map((x,i)=>'<span class="wob '+(i<cur?'done':i===cur?'on':'')+'">'+x[0]+'</span>').join('')+'</div><div class="stname">'+t(SP[cur][1],SP[cur][2])+'</div>';}
 const aiBox=()=>{const a=S.ex&&S.ex.ai;return a?'<div class="ai wob"><b lang="en">'+a.en+'</b>'+(tz()&&a.show&&a.zh?'<span>'+a.zh+'</span>':'')+'</div>':'';};
@@ -285,7 +285,7 @@ S2(){
 },
 S3(){
   const e=S.ex,end=btn('cancel','data-a="finish"',t('結束探索','Finish'));
-  if(S.g==='on') return top()+'<div class="mid"><div class="dot"></div><h1>'+t('手機放口袋','Phone in your pocket')+'</h1><div class="mut">'+t('用眼鏡看、用說的就好','Just look and speak')+'</div></div>'+speakSteps()+teachSw()+end;
+  if(S.g==='on') return top()+'<div class="mid"><div class="dot"></div><h1>'+t('雙手解放<br>不用拿手機','Hands free!<br>No phone needed')+'</h1></div>'+speakSteps()+teachSw()+end;
   return top()+speakSteps()+'<div class="photo wob">'+(e.obj?pic(e.obj):scene(false))+'</div>'+aiBox()+'<div class="mid">'+
    (e.mode==='idle'||e.mode==='done'?'<button class="mic wob" data-a="shoot" aria-label="'+t('拍照','Take photo')+'">'+ic(I.cam,48)+'</button>':'<button class="mic wob" data-a="micok" aria-label="'+t('說話','Speak')+'">'+ic(I.mic,48)+'</button>')+'</div>'+teachSw()+end;
 },
@@ -346,12 +346,14 @@ function options(){
   if(e.mode==='which') return ['butterfly','flower','tree'].map(id=>({k:'w-'+id,l:'The '+W[id].en+'.',s:tz()?W[id].zh:''}));
   if(e.mode==='ask') return [{k:'ask',l:tz()?'這個英文怎麼說？':'What is this in English?'}];
   if(e.mode==='steps'){const s=W[e.obj].steps[e.step];return [{k:'ok',l:s.ok[0],s:tz()?s.ok[1]:''}].concat(s.bad?[{k:'bad',l:s.bad,s:s.st==='P'?t('唸不準','unclear'):t('說得不完整','not quite right'),c:'bad'}]:[],HELP());}
+  if(e.mode==='keep') return [{k:'keep',l:'<span lang="en">Keep it!</span>'},{k:'keep',l:'<span lang="zh-Hant">記下來</span>'}].concat(e.asked?[{k:'keep',l:'Yes.'},{k:'nokeep',l:'No.'}]:[{k:'forgot',l:t('（忘了說）','(says nothing)'),c:'help'}]);
   return [];
 }
 
 /* ===== 探索流程 ===== */
 function shoot(){
   const e=S.ex;
+  if(e.mode==='keep')return askKeep();
   if(e.mode!=='idle'&&e.mode!=='done'){toast(t('先跟 AI 說完這一個','Finish this one first'));return;}
   flash=true; setTimeout(()=>{flash=false;},500);
   const o=e.mode==='done'&&e.obj===e.last?null:e.obj,last=e.last;
@@ -373,15 +375,19 @@ function answer(good){
   }
   if(s.st!=='P') e.sen.push(['me',s.ok[0],s.ok[1]]);
   if(e.step+1<w.steps.length){e.step++;ask(w.steps[e.step].st==='A'?(s.st==='E'?'Well done!':'Good!'):'');return;}
-  keep();
+  // 學完先不存：學生說「Keep it!」或「記下來」才記成學習卡，不用碰手機
+  e.mode='keep'; const L=w.learned;
+  say('Wonderful! You learned '+L[0]+', '+L[1]+' and '+L[2]+'. Say, "Keep it!"','太棒了！說「Keep it!」或「記下來」，就幫你記成學習卡。',true);
 }
+// 學生忘了說口令時，AI 問一次
+function askKeep(){S.ex.asked=true;say('Do you want to keep it?','要記下來嗎？',true);}
 function keep(){
-  const e=S.ex,w=W[e.obj],old=S.book[e.obj],seen={},L=w.learned;
+  const e=S.ex,w=W[e.obj],old=S.book[e.obj],seen={};
   // 同一個東西再學一次，舊的句子留著，新的接在後面，一樣的不重複
   const sen=(old?old.sen:[]).concat(e.sen).filter(x=>{const k=x[0]+x[1];if(seen[k])return false;seen[k]=1;return true;});
   S.book[e.obj]={id:e.obj,at:Date.now(),n:old?old.n:0,star:old?old.star:1,fav:old?old.fav:false,sen:sen};
   e.mode='done'; e.last=e.obj;
-  say('Wonderful! You learned '+L[0]+', '+L[1]+' and '+L[2]+'. I saved it in your book. '+w.next[0],'太棒了！已經幫你存進學習本。'+w.next[1],true);
+  say('Saved! '+w.next[0],'記好了！'+w.next[1],true);
   toast(t('存進學習本了','Saved to your book'));
 }
 function help(k){
@@ -414,17 +420,20 @@ const A={
   retry(){connect();}, skip(){clearTimeout(ct);S.g='off';S.scr='S1';},
   scan(){S.code='000001';S.scr='S1-2';toast(t('掃到了','Scanned'));},
   explore(){S.ex=newEx();S.scr='S3';},
-  finish(){hush();const d=S.ex&&S.ex.last;S.ex=null;S.scr=d?'S4':'S2';},
+  finish(){if(S.ex&&S.ex.mode==='keep'&&!S.ex.asked)return askKeep();hush();const d=S.ex&&S.ex.last;S.ex=null;S.scr=d?'S4':'S2';},
   look(v){const e=S.ex;if(e.mode==='idle'||e.mode==='done')e.obj=v;else toast(t('先跟 AI 說完這一個','Finish this one first'));if(e.mode==='done'&&e.last===v)e.last=v+'*';},
   aikey(){if(S.g!=='on'){toast(t('眼鏡沒連上，用手機拍','Glasses are off. Use the phone.'));return;}shoot();},
   camkey(){toast(t('這一頁不能用','Not used on this page'));},
   shoot:shoot,
-  micok(){const e=S.ex;A.opt(e.mode==='which'?'w-butterfly':e.mode==='ask'?'ask':'ok');},
+  micok(){const e=S.ex;A.opt(e.mode==='which'?'w-butterfly':e.mode==='ask'?'ask':e.mode==='keep'?'keep':'ok');},
   opt(v){
     if(v==='q-ok')return qright();
     if(v==='q-no'){S.q.res='no';S.q.miss=true;speak('Listen. '+W[S.q.ids[S.q.i]].en);return;}
     if(v.slice(0,2)==='w-'){S.ex.obj=v.slice(2);S.ex.step=0;return ask();}
     if(v.slice(0,2)==='h-')return help(v);
+    if(v==='keep')return keep();
+    if(v==='forgot')return askKeep();
+    if(v==='nokeep'){S.ex.mode='done';return say('OK! '+W[S.ex.obj].next[0],'好！'+W[S.ex.obj].next[1],true);}
     if(v==='ask')return ask(); answer(v==='ok');
   },
   card(v){S.card=v;S.scr='S5';}, say(v){speak(v);},
